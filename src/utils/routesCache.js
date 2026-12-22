@@ -10,6 +10,7 @@
 //     connexion faible.
 import { idbGet, idbSet } from "./persistentCache.js";
 import { getCacheTtl } from "./lightMode.js";
+import { isOffline } from "./offline.js";
 
 const ENDPOINT =
   "https://data.mobilites-m.fr/api/routers/default/index/routes";
@@ -24,13 +25,19 @@ export function getRoutes() {
   if (routesPromise) return routesPromise;
 
   routesPromise = (async () => {
-    const cached = await idbGet(CACHE_KEY);
-    if (Array.isArray(cached?.value) && cached.value.length) {
-      routesCache = cached.value;
+    const cached = await idbGet(CACHE_KEY, { allowStale: true });
+    const stored =
+      Array.isArray(cached?.value) && cached.value.length ? cached.value : null;
+    if (stored && (!cached.stale || isOffline())) {
+      routesCache = stored;
       return routesCache;
     }
 
-    const response = await fetch(ENDPOINT);
+    const response = await fetch(ENDPOINT).catch((error) => {
+      if (stored) return null; // réseau injoignable : l'ancien catalogue suffit
+      throw error;
+    });
+    if (!response) return stored;
     if (!response.ok) {
       throw new Error(`Impossible de charger les lignes (${response.status})`);
     }

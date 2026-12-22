@@ -3,6 +3,8 @@ import { Sheet } from "./AdaptiveSheet.jsx";
 import LineIcon from "./lines-icons.jsx";
 import { DisruptionItem } from "./DisruptionItem.jsx";
 import { useDisruptions } from "../hooks/useDisruptions.js";
+import { useIsOffline } from "../hooks/useIsOffline.js";
+import { OfflinePanel } from "./OfflinePanel.jsx";
 import { getRoutes } from "../utils/routesCache.js";
 
 const TRAM_ORDER = ["A", "B", "C", "D", "E"];
@@ -59,6 +61,7 @@ function sortLines(a, b) {
 
 export function InfotraficSheet({ isOpen, onClose, initialSnap = 1 }) {
   const { disruptionsRaw } = useDisruptions();
+  const offline = useIsOffline();
   const [routes, setRoutes] = useState([]);
   const [selectedLine, setSelectedLine] = useState(null);
   const [network, setNetwork] = useState("all");
@@ -152,7 +155,12 @@ export function InfotraficSheet({ isOpen, onClose, initialSnap = 1 }) {
               )}
             </div>
 
-            <p className="mt-2 text-sm text-slate-600">
+            {offline && disruptedLines.length === 0 && <OfflinePanel />}
+
+            <p
+              className="mt-2 text-sm text-slate-600"
+              hidden={offline && disruptedLines.length === 0}
+            >
               {disruptedLines.length
                 ? `${disruptedLines.length} ligne${disruptedLines.length > 1 ? "s" : ""} perturbée${disruptedLines.length > 1 ? "s" : ""} actuellement.`
                 : "Aucune perturbation en cours."}
@@ -183,7 +191,7 @@ export function InfotraficSheet({ isOpen, onClose, initialSnap = 1 }) {
               </section>
             )}
 
-            {disruptedLines.length === 0 && (
+            {!offline && disruptedLines.length === 0 && (
               <p className="mt-6 rounded-2xl bg-white p-6 text-center text-sm text-slate-500 shadow-sm">
                 Le réseau ne signale aucune perturbation actuellement.
               </p>

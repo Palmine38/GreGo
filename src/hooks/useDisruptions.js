@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { isOffline } from '../utils/offline.js';
+import { onReconnect } from './useIsOffline.js';
 
 /**
  * Charge les perturbations TC depuis l'API Mobilités-M.
@@ -10,6 +12,7 @@ export function useDisruptions() {
 
     useEffect(() => {
         const fetchDisruptions = async () => {
+            if (isOffline()) return;
             try {
                 const res = await fetch('https://data.mobilites-m.fr/api/dyn/evtTC/json');
                 const data = await res.json();
@@ -31,7 +34,11 @@ export function useDisruptions() {
         };
         fetchDisruptions();
         const interval = setInterval(fetchDisruptions, 30000);
-        return () => clearInterval(interval);
+        const stopWatching = onReconnect(fetchDisruptions);
+        return () => {
+            clearInterval(interval);
+            stopWatching();
+        };
     }, []);
 
     const isLineDisrupted = (lineKey) => {

@@ -9,6 +9,8 @@
 // (mode privé, quota plein, navigateur ancien), l'appelant retombe simplement
 // sur le chemin réseau.
 
+import { isOffline } from "./offline.js";
+
 const DB_NAME = "greGo";
 const DB_VERSION = 1;
 const STORE = "cache";
@@ -58,15 +60,18 @@ async function withStore(mode, run) {
   });
 }
 
-/** @returns {Promise<{value: any} | null>} `null` si absent ou périmé. */
-export async function idbGet(key) {
+/**
+ * Une entrée périmée vaut mieux que rien quand le réseau manque : elle est donc
+ * conservée, et rendue hors ligne ou si l'appelant l'accepte (`allowStale`).
+ *
+ * @returns {Promise<{value: any, stale: boolean} | null>}
+ */
+export async function idbGet(key, { allowStale = false } = {}) {
   const entry = await withStore("readonly", (store) => store.get(key));
   if (!entry || typeof entry.expires !== "number") return null;
-  if (Date.now() > entry.expires) {
-    void idbDelete(key);
-    return null;
-  }
-  return { value: entry.value };
+  const stale = Date.now() > entry.expires;
+  if (stale && !allowStale && !isOffline()) return null;
+  return { value: entry.value, stale };
 }
 
 export async function idbSet(key, value, ttlMs) {
@@ -75,6 +80,7 @@ export async function idbSet(key, value, ttlMs) {
   );
 }
 
-export async function idbDelete(key) {
-  await withStore("readwrite", (store) => store.delete(key));
+export async function idbCountPrefix(prefix) {
+  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+  return (await withStore("readonly", (store) => store.count(range))) ?? 0;
 }

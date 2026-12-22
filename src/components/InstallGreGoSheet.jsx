@@ -85,7 +85,7 @@ function StepDots({ total, current, theme }) {
  *
  * Props :
  * - isOpen, onClose : contrôle standard du Sheet
- * - platform : "ios" | "android" (déterminé en amont, ex. via useInstallPrompt)
+ * - platform : "ios" | "android" (déterminé en amont, via getInstallPlatform)
  */
 export function InstallGreGoSheet({ isOpen, onClose, platform = "ios" }) {
   const theme = useTheme();

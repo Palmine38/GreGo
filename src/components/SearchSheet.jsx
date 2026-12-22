@@ -189,7 +189,6 @@ export function SearchForm({
           <div className="flex items-center">
             <div className="relative flex-1">
               <input
-                data-onboarding="dep-input"
                 value={formatInputValue(dep, depDisplay)}
                 onChange={(e) => setDep(e.target.value)}
                 onKeyDown={handleEnter("dep")}
@@ -356,7 +355,6 @@ export function SearchForm({
           <span className="text-sm text-gray-600">Arrivée</span>
           <div className="flex items-center">
             <input
-              data-onboarding="arr-input"
               value={formatInputValue(arr, arrDisplay)}
               onChange={(e) => setArr(e.target.value)}
               onKeyDown={handleEnter("arr")}
@@ -530,7 +528,6 @@ export function SearchForm({
       </div>
       <div className="space-y-1.5 mt-3 flex flex-col items-stretch">
         <button
-          data-onboarding="search-button"
           onClick={onSearch}
           disabled={loading || !stopsLoaded}
           className="w-full px-4 py-3 bg-blue-600 text-white rounded-xl font-semibold disabled:opacity-60 mb-1"

@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import LineIcon from "../lines-icons.jsx";
 import { DisruptionItem } from "../DisruptionItem.jsx";
 import { useDisruptionsFeed } from "../../hooks/useDisruptionsFeed.js";
+import { useIsOffline } from "../../hooks/useIsOffline.js";
+import { OfflinePanel } from "../OfflinePanel.jsx";
 import { useTheme } from "../../hooks/useTheme.js";
 import {
   NETWORKS,
@@ -66,6 +68,8 @@ function ChevronIcon({ open }) {
 export function TrafficPanel({ onClose }) {
   const navigate = useNavigate();
   const { lines, loaded, updatedAt } = useDisruptionsFeed();
+  const offline = useIsOffline();
+  const unavailable = offline && lines.length === 0;
   const [network, setNetwork] = useState("all");
   const [openLine, setOpenLine] = useState(null);
   const visible = filterByNetwork(lines, network);
@@ -86,9 +90,11 @@ export function TrafficPanel({ onClose }) {
         ))}
       </div>
 
-      {!loaded && <p className="gd-empty">Chargement des perturbations…</p>}
+      {unavailable && <OfflinePanel />}
 
-      {loaded && visible.length === 0 && (
+      {!unavailable && !loaded && <p className="gd-empty">Chargement des perturbations…</p>}
+
+      {!unavailable && loaded && visible.length === 0 && (
         <p className="gd-empty">
           <strong>Tout roule.</strong>
           {lines.length

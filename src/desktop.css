@@ -1300,7 +1300,7 @@ html.is-desktop .gd-trip-bar {
 
 /* Bouton d'action principal, ancré au coin du canevas plutôt qu'à côté de
    la barre d'onglets mobile (absente ici). */
-html.is-desktop [data-onboarding="open-config"] {
+html.is-desktop [data-action="open-config"] {
   right: 36px !important;
   bottom: 36px !important;
 }

@@ -15,12 +15,9 @@ import SplashScreen from "./components/SplashScreen.jsx";
 import { prefetchMapChunk } from "./components/mapChunkLoaders.js";
 import { scheduleIdle } from "./utils/scheduleIdle.js";
 import { useLightMode } from "./hooks/useLightMode.js";
-import { useInstallPrompt } from "./hooks/useInstallPrompt.js";
 import { useIsDesktop } from "./hooks/useIsDesktop.js";
-import { InstallGreGoSheet } from "./components/InstallGreGoSheet.jsx";
-import {
-  notifyInstallPromptResolved,
-} from "./utils/installPromptGate.js";
+import { OfflineLaunchScreen } from "./components/OfflineLaunchScreen.jsx";
+import { scheduleOfflinePrefetch } from "./utils/offlinePrefetch.js";
 import "./App.css";
 
 // Chaque page est chargée à la demande : sans cela, ouvrir /mes-trajets
@@ -54,28 +51,6 @@ function SeoRoute({ page, children }) {
     </>
   );
 }
-function InstallPromptGate() {
-  const { ready, shouldShow, platform, dismiss } = useInstallPrompt();
-
-  useEffect(() => {
-    if (ready && !shouldShow) notifyInstallPromptResolved();
-  }, [ready, shouldShow]);
-
-  const close = () => {
-    dismiss();
-    notifyInstallPromptResolved();
-  };
-
-  if (!ready) return null;
-
-  return (
-    <InstallGreGoSheet
-      isOpen={shouldShow}
-      onClose={close}
-      platform={platform}
-    />
-  );
-}
 
 function App() {
   const lightMode = useLightMode();
@@ -97,12 +72,13 @@ function App() {
     // naturellement passer le référentiel en premier.
     scheduleIdle(() => preloadStops());
     prefetchMapChunk();
+    scheduleOfflinePrefetch();
   }, []);
 
   return (
     <Router>
       <DevOverlay />
-      <InstallPromptGate />
+      <OfflineLaunchScreen />
       {isDesktop && (
         <Suspense fallback={null}>
           <DesktopShell />

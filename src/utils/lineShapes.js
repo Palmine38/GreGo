@@ -24,6 +24,7 @@
 // calcul.
 
 import { idbGet, idbSet } from "./persistentCache.js";
+import { isOffline } from "./offline.js";
 import { normalizeRouteRef } from "./routeRef.js";
 
 const GEOMETRY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -473,6 +474,8 @@ export async function resolveLineGeometry(lineId) {
   const cacheKey = `lineGeometry_v1_${normalizeLineKey(lineId)}`;
   const cached = await idbGet(cacheKey);
   if (cached) return cached.value;
+  // Hors ligne, un échec serait mémorisé et priverait la session du tracé.
+  if (isOffline()) return null;
 
   const geometry = await computeLineGeometry(lineId);
   if (geometry) void idbSet(cacheKey, geometry, GEOMETRY_TTL_MS);

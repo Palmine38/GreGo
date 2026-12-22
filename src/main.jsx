@@ -56,3 +56,10 @@ const renderApp = () => {
 // partagé de utils/routesCache.js, si bien que les deux appels se déclenchaient
 // au même instant au démarrage.
 renderApp();
+
+// Mode hors ligne. Pas en développement : le cache masquerait les changements.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}

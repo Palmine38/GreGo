@@ -17,12 +17,9 @@ import {
   ROUND_LINE_LAYOUT,
   WALK_LINE_LAYOUT,
   WALK_LINE_PAINT,
-  endpointDotStyle,
   lineShapePaint,
-  transferDotStyle,
-  transitCasingPaint,
-  transitLinePaint,
 } from "../utils/mapLineStyles.js";
+import { JourneyTrace } from "./JourneyTrace.jsx";
 import LineIcon, { LINE_COLORS } from "./lines-icons.jsx";
 import { NearestStopsSheet } from "./nearestStops.jsx";
 import lineB from "./lineB.json";
@@ -30,6 +27,12 @@ import lineNAVBVerdunToPDS from "./lineNAVB_verdun_to_pds.json";
 import lineNAVBPdsToVerdun from "./lineNAVB_pds_to_verdun.json";
 import { GbfsSheet } from "./gbfsSheet.jsx";
 import { useTheme } from "../hooks/useTheme.js";
+import { useReconnectCount } from "../hooks/useIsOffline.js";
+import {
+  MAPTILER_STYLE_URL_DARK,
+  MAPTILER_STYLE_URL_DARK_BLUE,
+  MAPTILER_STYLE_URL_LIGHT,
+} from "../utils/mapStyles.js";
 import { usePerfSettings } from "../hooks/usePerfSettings.js";
 import { getLegGeometry as getJourneyLegGeometry } from "../utils/legGeometry.js";
 import { useJourneyLineShapes } from "../hooks/useJourneyLineShapes.js";
@@ -37,12 +40,6 @@ import { MdElectricScooter } from "react-icons/md";
 import { FaCar } from "react-icons/fa";
 import { FaLocationPin } from "react-icons/fa6";
 
-const MAPTILER_STYLE_URL_LIGHT =
-  "https://api.maptiler.com/maps/019f7c76-a3f8-751b-bedb-d7fe9d83d122/style.json?key=7TQErbyvEqFlis3QMmSl";
-const MAPTILER_STYLE_URL_DARK =
-  "https://api.maptiler.com/maps/019f7c73-0431-726f-ae5d-598a16a06771/style.json?key=7TQErbyvEqFlis3QMmSl";
-const MAPTILER_STYLE_URL_DARK_BLUE =
-  "https://api.maptiler.com/maps/01a00098-f343-7789-990e-687ae5296acd/style.json?key=7TQErbyvEqFlis3QMmSl";
 
 const GRENOBLE_CENTER = { longitude: 5.74892, latitude: 45.18501 };
 function stripNetworkPrefix(routeName) {
@@ -725,12 +722,28 @@ export default function StopPickerMap({
 }) {
   const mapRef = useRef(null);
   const theme = useTheme();
+  const reconnects = useReconnectCount();
   const mapStyle =
     theme === "dark"
       ? MAPTILER_STYLE_URL_DARK_BLUE
       : theme === "gray"
         ? MAPTILER_STYLE_URL_DARK
         : MAPTILER_STYLE_URL_LIGHT;
+
+  // Au retour du réseau, recharge ce qui n'a pas pu l'être hors ligne.
+  useEffect(() => {
+    if (!reconnects) return;
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+    if (!map.isStyleLoaded() && !map.style?.stylesheet) {
+      map.setStyle(mapStyle);
+      return;
+    }
+    Object.entries(map.getStyle()?.sources ?? {}).forEach(([id, source]) => {
+      if (source.type === "vector") map.refreshTiles(id);
+    });
+  }, [reconnects, mapStyle]);
+
   const [bounds, setBounds] = useState(null);
   const [zoom, setZoom] = useState(13);
   const [locLoading, setLocLoading] = useState(false);
@@ -1024,23 +1037,6 @@ export default function StopPickerMap({
 
   // Même source de vérité que JourneyDetailsSheet.
   const getLegGeometry = (leg) => getJourneyLegGeometry(leg, lineShapes);
-  const journeyIntermediateStops = journeyLegs.flatMap((leg, legIndex) =>
-    (leg.intermediateStops || [])
-      .filter(
-        (stop) => Number.isFinite(stop?.lat) && Number.isFinite(stop?.lon),
-      )
-      .map((stop, stopIndex) => {
-        const lineName = stripNetworkPrefix(
-          leg.routeShortName || leg.route || leg.routeId || "",
-        );
-        return {
-          ...stop,
-          legIndex,
-          stopIndex,
-          color: LINE_COLORS[lineName] || lineColors?.[lineName] || "#94A3B8",
-        };
-      }),
-  );
   const journeyDeparture = journeyLegs[0]?.from;
   const journeyArrival = journeyLegs[journeyLegs.length - 1]?.to;
   const arrivalStop = journeyArrival
@@ -1058,14 +1054,7 @@ export default function StopPickerMap({
   const snappedArrivalStop =
     arrivalStop?.distance <= 0.0002 ? arrivalStop.stop : null;
   const routeCoordinates = journeyLegs.flatMap(getLegGeometry);
-  const vectorEndpoints = journeyLegs.flatMap((leg, legIndex) => {
-    const coords = getLegGeometry(leg);
-    if (coords.length < 2) return [];
-    return [
-      { coords: coords[0], type: "start", legIndex },
-      { coords: coords[coords.length - 1], type: "end", legIndex },
-    ];
-  });
+  const journeyEnd = routeCoordinates[routeCoordinates.length - 1];
   // Les repères restent à la position réelle des arrêts ; la géométrie est,
   // elle, recalée sur les extrémités dans getLegGeometry.
   const departureCoords = depCoords || journeyDeparture;
@@ -1977,25 +1966,6 @@ export default function StopPickerMap({
                         </Marker>
                       );
                     })}
-                  {journeyIntermediateStops.map((stop) => (
-                    <Marker
-                      key={`journey-intermediate-${stop.legIndex}-${stop.stopIndex}`}
-                      longitude={stop.lon}
-                      latitude={stop.lat}
-                    >
-                      <div
-                        title={stop.name}
-                        style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: "50%",
-                          backgroundColor: "white",
-                          border: `2px solid ${stop.color}`,
-                          boxShadow: "0 2px 4px rgba(0,0,0,0.25)",
-                        }}
-                      />
-                    </Marker>
-                  ))}
                   {zoom < 14 && userLocation && (
                     <Marker
                       longitude={userLocation.lon}
@@ -2033,106 +2003,40 @@ export default function StopPickerMap({
                       />
                     </Source>
                   )}
-                  {!activeLine &&
-                    journeyLegs.map((leg, index) => {
-                      const coordinates = getLegGeometry(leg);
-                      if (coordinates.length < 2) return null;
-                      const routeName = stripNetworkPrefix(
-                        leg.routeShortName || leg.route || leg.routeId || "",
-                      );
-                      const isWalk = leg.mode === "WALK";
-                      const color =
-                        LINE_COLORS[routeName] ||
-                        lineColors?.[routeName] ||
-                        "#94A3B8";
-                      return (
-                        <Source
-                          key={`journey-leg-${index}`}
-                          id={`journey-leg-${index}`}
-                          type="geojson"
-                          data={{
-                            type: "Feature",
-                            geometry: {
-                              type: "LineString",
-                              coordinates,
-                            },
-                          }}
-                        >
-                          {!isWalk && (
-                            <Layer
-                              id={`journey-leg-casing-${index}`}
-                              type="line"
-                              beforeId="Road labels"
-                              paint={transitCasingPaint(color)}
-                              layout={ROUND_LINE_LAYOUT}
-                            />
-                          )}
-                          <Layer
-                            id={`journey-leg-line-${index}`}
-                            type="line"
-                            beforeId="Road labels"
-                            paint={
-                              isWalk ? WALK_LINE_PAINT : transitLinePaint(color)
-                            }
-                            layout={
-                              isWalk ? WALK_LINE_LAYOUT : ROUND_LINE_LAYOUT
-                            }
-                          />
-                        </Source>
-                      );
-                    })}
-                  {!activeLine &&
-                    vectorEndpoints.map((endpoint) => {
-                      const isFinalEndpoint =
-                        endpoint.legIndex === journeyLegs.length - 1 &&
-                        endpoint.type === "end";
-                      const isJourneyEnd =
-                        isFinalEndpoint ||
-                        (endpoint.legIndex === 0 && endpoint.type === "start");
-                      return (
-                        <Marker
-                          key={`vector-endpoint-${endpoint.legIndex}-${endpoint.type}`}
-                          longitude={endpoint.coords[0]}
-                          latitude={endpoint.coords[1]}
-                          anchor="center"
-                        >
-                          <div
-                            style={{
-                              position: "relative",
-                              pointerEvents: "none",
-                            }}
-                          >
-                            <div
-                              style={
-                                isJourneyEnd
-                                  ? endpointDotStyle
-                                  : transferDotStyle()
-                              }
-                            />
-                            {isFinalEndpoint && arrivalCoords?.name && (
-                              <span
-                                style={{
-                                  position: "absolute",
-                                  top: 14,
-                                  left: "50%",
-                                  transform: "translateX(-50%)",
-                                  borderRadius: 4,
-                                  padding: "1px 5px",
-                                  backgroundColor: "rgba(255,255,255,0.92)",
-                                  color: "#1e293b",
-                                  fontSize: 10,
-                                  fontWeight: 600,
-                                  whiteSpace: "nowrap",
-                                  boxShadow: "0 1px 3px rgba(0,0,0,0.15)",
-                                }}
-                              >
-                                Arrivée · {arrivalCoords.name}
-                              </span>
-                            )}
-                          </div>
-                        </Marker>
-                      );
-                    })}
+                  {!activeLine && journeyLegs.length > 0 && (
+                    <JourneyTrace
+                      id="journey"
+                      legs={journeyLegs}
+                      getGeometry={getLegGeometry}
+                      lineColors={lineColors}
+                      zoom={zoom}
+                    />
+                  )}
+                  {!activeLine && journeyEnd && arrivalCoords?.name && (
+                    <Marker
+                      longitude={journeyEnd[0]}
+                      latitude={journeyEnd[1]}
+                      anchor="top"
+                    >
+                      <span
+                        style={{
+                          display: "block",
+                          marginTop: 14,
+                          borderRadius: 4,
+                          padding: "1px 5px",
+                          backgroundColor: "rgba(255,255,255,0.92)",
+                          color: "#1e293b",
+                          fontSize: 10,
+                          fontWeight: 600,
+                          whiteSpace: "nowrap",
+                          boxShadow: "0 1px 3px rgba(0,0,0,0.15)",
+                          pointerEvents: "none",
+                        }}
+                      >
+                        Arrivée · {arrivalCoords.name}
+                      </span>
+                    </Marker>
+                  )}
                   {departureCoords && !isOriginDeparture && (
                     <Marker
                       longitude={departureCoords.lon}
@@ -2153,6 +2057,10 @@ export default function StopPickerMap({
                             height: 13,
                             borderRadius: "50%",
                             backgroundColor: "#3B82F6",
+                            // Pendant un trajet, la pastille du tracé suffit.
+                            visibility: journeyLegs.length
+                              ? "hidden"
+                              : "visible",
                             border: "2px solid white",
                             boxShadow: "0 2px 4px rgba(0,0,0,0.25)",
                           }}

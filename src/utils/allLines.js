@@ -7,6 +7,8 @@
 // se soucier des codes partagés entre réseaux (voir NETWORK_PRIORITY
 // ci-dessous). Un seul fetch, un seul cache, un seul lookup.
 
+import { isOffline } from "./offline.js";
+
 const ENDPOINT = "https://data.mobilites-m.fr/api/routers/default/index/routes";
 const STORAGE_KEY = "greLines_allLinesCache_v1";
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -35,7 +37,7 @@ function hydrateCache() {
       typeof parsed.timestamp !== "number"
     )
       return;
-    if (Date.now() - parsed.timestamp > CACHE_TTL_MS) return;
+    if (Date.now() - parsed.timestamp > CACHE_TTL_MS && !isOffline()) return;
     cache = parsed.data;
   } catch {
     // cache corrompu ou localStorage indisponible : on retombe sur un fetch réseau

@@ -1,5 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { getRoutes } from "../utils/routesCache.js";
+import { isOffline } from "../utils/offline.js";
+import { onReconnect } from "./useIsOffline.js";
 import { groupDisruptedLines } from "../utils/disruptedLines.js";
 
 // Flux de perturbations partagé par tous les éléments du shell desktop
@@ -12,6 +14,7 @@ const API_URL = "https://data.mobilites-m.fr/api/dyn/evtTC/json";
 let state = { raw: {}, routes: [], loaded: false, updatedAt: null };
 const listeners = new Set();
 let timer = null;
+let stopWatching = null;
 
 const emit = (patch) => {
   state = { ...state, ...patch };
@@ -19,6 +22,7 @@ const emit = (patch) => {
 };
 
 async function refresh() {
+  if (isOffline()) return;
   try {
     const res = await fetch(API_URL);
     emit({ raw: await res.json(), loaded: true, updatedAt: new Date() });
@@ -37,10 +41,13 @@ function subscribe(listener) {
         .catch(() => {});
     }
     timer = setInterval(refresh, REFRESH_MS);
+    stopWatching = onReconnect(refresh);
   }
   return () => {
     listeners.delete(listener);
-    if (!listeners.size) clearInterval(timer);
+    if (listeners.size) return;
+    clearInterval(timer);
+    stopWatching();
   };
 }
 

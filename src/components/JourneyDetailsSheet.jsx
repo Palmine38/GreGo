@@ -4,38 +4,28 @@ import { JourneyTimeline } from "./JourneyTimeline.jsx";
 import { useCurrentTime } from "../hooks/useCurrentTime.js";
 import { useSettings } from "../hooks/useSettings.js";
 import { formatTimeUntil } from "../utils/journey.js";
-import MapLibreMap, { Marker, Source, Layer } from "react-map-gl/maplibre";
+import MapLibreMap, { Marker } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
-import LineIcon, { LINE_COLORS, preloadLineData } from "./lines-icons.jsx";
+import LineIcon from "./lines-icons.jsx";
 import { Sheet } from "./AdaptiveSheet.jsx";
 import { useEscapeLayer } from "../hooks/useEscapeLayer.js";
 import { useTheme } from "../hooks/useTheme.js";
+import {
+  MAPTILER_STYLE_URL_DARK,
+  MAPTILER_STYLE_URL_DARK_BLUE,
+  MAPTILER_STYLE_URL_LIGHT,
+} from "../utils/mapStyles.js";
 import { useJourneyLineShapes } from "../hooks/useJourneyLineShapes.js";
 import { useIsDesktop } from "../hooks/useIsDesktop.js";
-import {
-  ROUND_LINE_LAYOUT,
-  WALK_LINE_LAYOUT,
-  WALK_LINE_PAINT,
-  endpointDotStyle,
-  transferDotStyle,
-  transitCasingPaint,
-  transitLinePaint,
-} from "../utils/mapLineStyles.js";
+import { JourneyTrace } from "./JourneyTrace.jsx";
 // Le calcul de tracé vit désormais dans utils/legGeometry.js : il est réutilisé
 // par des vues sans carte, qui n'ont donc plus à charger maplibre pour l'obtenir.
 import {
   cleanStopName,
   getLegGeometry,
   getLegLineName,
-  midpoint,
 } from "../utils/legGeometry.js";
 
-const MAPTILER_STYLE_URL_LIGHT =
-  "https://api.maptiler.com/maps/019f7c76-a3f8-751b-bedb-d7fe9d83d122/style.json?key=7TQErbyvEqFlis3QMmSl";
-const MAPTILER_STYLE_URL_DARK =
-  "https://api.maptiler.com/maps/019f7c73-0431-726f-ae5d-598a16a06771/style.json?key=7TQErbyvEqFlis3QMmSl";
-const MAPTILER_STYLE_URL_DARK_BLUE =
-  "https://api.maptiler.com/maps/01a00098-f343-7789-990e-687ae5296acd/style.json?key=7TQErbyvEqFlis3QMmSl";
 const ArrowIcon = () => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -278,7 +268,6 @@ export function InlineJourneyMap({
   lineColors,
   isOpen,
   onClose,
-  showIntermediateStops = true,
 }) {
   // Sur ordinateur, la carte occupe tout le canevas à côté de la fiche du
   // trajet, au lieu d'une vignette de 280 px glissée dans la fiche.
@@ -287,7 +276,6 @@ export function InlineJourneyMap({
   useEscapeLayer(isDesktop && isOpen, onClose);
   const mapRef = useRef(null);
   const [zoom, setZoom] = useState(13);
-  const [iconsReady, setIconsReady] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
   const theme = useTheme();
   const mapStyle =
@@ -302,20 +290,6 @@ export function InlineJourneyMap({
     if (isOpen && !mapMounted) setMapMounted(true);
   }, [isOpen, mapMounted]);
 
-  useEffect(() => {
-    if (!journey) return;
-    const allLegs = journey.allLegs || [];
-    const transitLegs = allLegs.filter((l) => l.mode !== "WALK");
-    const allLineKeys = transitLegs
-      .map((leg) =>
-        (leg.routeShortName || leg.route || leg.routeId || "")
-          .replace("SEM:", "")
-          .toUpperCase(),
-      )
-      .filter(Boolean);
-    preloadLineData([...new Set(allLineKeys)]).then(() => setIconsReady(true));
-  }, [journey]);
-
   // Tracés exacts des lignes empruntées ; vides tant qu'ils chargent, auquel
   // cas getLegGeometry retombe sur la polyligne OTP.
   const lineShapes = useJourneyLineShapes(journey?.allLegs);
@@ -324,14 +298,6 @@ export function InlineJourneyMap({
 
   const allLegs = journey.allLegs || [];
   const transitLegs = allLegs.filter((leg) => leg.mode !== "WALK");
-  const vectorEndpoints = allLegs.flatMap((leg, legIndex) => {
-    const coords = getLegGeometry(leg, lineShapes);
-    if (coords.length < 2) return [];
-    return [
-      { coords: coords[0], type: "start", legIndex },
-      { coords: coords[coords.length - 1], type: "end", legIndex },
-    ];
-  });
 
   const allCoords = allLegs.flatMap((leg) => getLegGeometry(leg, lineShapes));
   const lats = allCoords.map(([, lat]) => lat);
@@ -344,9 +310,6 @@ export function InlineJourneyMap({
         ]
       : null;
 
-  const departureMarker = transitLegs[0]
-    ? { lon: transitLegs[0].from?.lon, lat: transitLegs[0].from?.lat }
-    : null;
   const arrivalMarker = allLegs[allLegs.length - 1]
     ? {
         lon: allLegs[allLegs.length - 1].to?.lon,
@@ -355,33 +318,6 @@ export function InlineJourneyMap({
       }
     : null;
 
-  const transferMarkers = transitLegs
-    .slice(0, -1)
-    .map((leg) => ({
-      lon: leg.to?.lon,
-      lat: leg.to?.lat,
-      name: leg.to?.name,
-    }))
-    .filter((m) => m.lon && m.lat);
-
-  const allTransitStops = showIntermediateStops
-    ? transitLegs.flatMap((leg) => {
-        const lineName = (leg.routeShortName || leg.route || leg.routeId || "")
-          .replace("SEM:", "")
-          .toUpperCase();
-        const color =
-          LINE_COLORS[lineName] || lineColors?.[lineName] || "#94A3B8";
-        return [...(leg.intermediateStops || []), leg.to]
-          .filter((stop) => stop?.lon && stop?.lat)
-          .map((s) => ({
-            lon: s.lon,
-            lat: s.lat,
-            name: s.name,
-            color,
-          }));
-      })
-    : [];
-
   const walkTransitionStops = allLegs
     .flatMap((leg, index) =>
       leg.mode !== "WALK" && allLegs[index + 1]?.mode === "WALK"
@@ -389,30 +325,6 @@ export function InlineJourneyMap({
         : [],
     )
     .filter((stop) => stop?.lon && stop?.lat && stop?.name);
-
-  const legMidpoints = transitLegs
-    .map((leg) => {
-      const coords = getLegGeometry(leg, lineShapes);
-      const mid = midpoint(coords);
-      if (!mid) return null;
-      const lineName = (leg.routeShortName || leg.route || leg.routeId || "")
-        .replace("SEM:", "")
-        .toUpperCase();
-      return { lon: mid[0], lat: mid[1], lineName };
-    })
-    .filter(Boolean);
-
-  const transitLines = [
-    ...new Set(
-      transitLegs
-        .map((leg) =>
-          (leg.routeShortName || leg.route || leg.routeId || "")
-            .replace("SEM:", "")
-            .toUpperCase(),
-        )
-        .filter(Boolean),
-    ),
-  ];
 
   const content = (
     <div
@@ -484,97 +396,13 @@ export function InlineJourneyMap({
               style={{ width: "100%", height: "100%" }}
               onZoom={(e) => setZoom(e.viewState.zoom)}
             >
-              {/* Tracés */}
-              {allLegs.map((leg, i) => {
-                const coords = getLegGeometry(leg, lineShapes);
-                if (coords.length < 2) return null;
-                const isWalk = leg.mode === "WALK";
-                const lineName = (
-                  leg.routeShortName ||
-                  leg.route ||
-                  leg.routeId ||
-                  ""
-                )
-                  .replace("SEM:", "")
-                  .toUpperCase();
-                const color =
-                  LINE_COLORS[lineName] || lineColors?.[lineName] || "#94A3B8";
-                return (
-                  <Source
-                    key={`leg-${i}`}
-                    id={`leg-${i}`}
-                    type="geojson"
-                    data={{
-                      type: "Feature",
-                      geometry: { type: "LineString", coordinates: coords },
-                    }}
-                  >
-                    {!isWalk && (
-                      <Layer
-                        id={`leg-casing-${i}`}
-                        type="line"
-                        beforeId="Road labels"
-                        paint={transitCasingPaint(color)}
-                        layout={ROUND_LINE_LAYOUT}
-                      />
-                    )}
-                    <Layer
-                      id={`leg-line-${i}`}
-                      type="line"
-                      beforeId="Road labels"
-                      paint={
-                        isWalk ? WALK_LINE_PAINT : transitLinePaint(color)
-                      }
-                      layout={isWalk ? WALK_LINE_LAYOUT : ROUND_LINE_LAYOUT}
-                    />
-                  </Source>
-                );
-              })}
-
-              {/* Arrêts intermédiaires de transit */}
-              {vectorEndpoints.map((endpoint) => (
-                <Marker
-                  key={`vector-endpoint-${endpoint.legIndex}-${endpoint.type}`}
-                  longitude={endpoint.coords[0]}
-                  latitude={endpoint.coords[1]}
-                  anchor="center"
-                >
-                  <div style={transferDotStyle()} />
-                </Marker>
-              ))}
-
-              {allTransitStops.map((m, i) => (
-                <Marker
-                  key={`stop-${i}`}
-                  longitude={m.lon}
-                  latitude={m.lat}
-                  anchor="center"
-                >
-                  <div
-                    title={m.name}
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: "50%",
-                      backgroundColor: "white",
-                      border: `2px solid ${m.color}`,
-                      boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
-                    }}
-                  />
-                </Marker>
-              ))}
-
-              {/* Correspondances */}
-              {transferMarkers.map((m, i) => (
-                <Marker
-                  key={`transfer-${i}`}
-                  longitude={m.lon}
-                  latitude={m.lat}
-                  anchor="center"
-                >
-                  <div title={m.name} style={transferDotStyle()} />
-                </Marker>
-              ))}
+              <JourneyTrace
+                id="journey"
+                legs={allLegs}
+                getGeometry={(leg) => getLegGeometry(leg, lineShapes)}
+                lineColors={lineColors}
+                zoom={zoom}
+              />
 
               {/* Noms départ/arrivée — zoom >= 11 */}
               {zoom >= 9 &&
@@ -647,37 +475,6 @@ export function InlineJourneyMap({
                       </div>
                     </Marker>
                   ))}
-
-              {/* Départ / arrivée */}
-              {[departureMarker, arrivalMarker].filter(Boolean).map((m, i) => (
-                <Marker
-                  key={`endpoint-${i}`}
-                  longitude={m.lon}
-                  latitude={m.lat}
-                  anchor="center"
-                >
-                  <div style={endpointDotStyle} />
-                </Marker>
-              ))}
-              {/* Icônes de ligne */}
-              {iconsReady &&
-                legMidpoints.map((m, i) => (
-                  <Marker
-                    key={`lineicon-${i}`}
-                    longitude={m.lon}
-                    latitude={m.lat}
-                    anchor="center"
-                  >
-                    <div
-                      style={{
-                        all: "initial",
-                        fontFamily: "Montserrat, sans-serif",
-                      }}
-                    >
-                      <LineIcon lineKey={m.lineName} size="w-7 h-7" />
-                    </div>
-                  </Marker>
-                ))}
             </MapLibreMap>
           )}
         </div>
@@ -898,7 +695,6 @@ export function JourneyDetailsContent({
               lineColors={lineColors}
               isOpen={mapOpen}
               onClose={() => setMapOpen(false)}
-              showIntermediateStops={settings.showIntermediateStops}
             />
           </div>
         </>

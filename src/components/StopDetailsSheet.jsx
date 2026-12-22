@@ -3,13 +3,15 @@ import { Sheet } from "./AdaptiveSheet.jsx";
 import LineIcon, { LINE_COLORS } from "./lines-icons.jsx";
 import { DisruptionItem } from "./DisruptionItem.jsx";
 import { useTheme } from "../hooks/useTheme.js";
-
-const lineKey = (value) =>
-  String(value || "")
-    .trim()
-    .replace(/^[A-Z0-9]+:/i, "")
-    .trim()
-    .toUpperCase();
+import { useIsOffline, useReconnectCount } from "../hooks/useIsOffline.js";
+import { isOffline } from "../utils/offline.js";
+import {
+  extractPassages,
+  fetchTheoreticalStoptimes,
+  lineKey,
+  sameStopName,
+  stopNameKey,
+} from "../utils/stopSchedules.js";
 
 const lineSortRank = (line) => {
   const letterIndex = ["A", "B", "C", "D", "E"].indexOf(line);
@@ -53,97 +55,6 @@ function linesFromStopTimes(payload) {
   });
   return sortLineKeys([...lines]);
 }
-
-// Fonction générique : extrait les passages d'un payload OTP (temps réel OU
-// horaires théoriques via /stoptimes/:date, même format de réponse), filtrés
-// sur une fenêtre [minMinutes, maxMinutes] par rapport à "maintenant".
-// - targetLine absent : retourne tous les passages, avec la ligne (`route`)
-// - targetLine présent : ne garde que cette ligne, direction seule
-function extractPassages(
-  payload,
-  { targetLine, minMinutes = 0, maxMinutes = 90, allTimes = false } = {},
-) {
-  if (!Array.isArray(payload)) return [];
-  const now = Date.now() / 1000;
-  const flat = [];
-  const wantedLine = targetLine ? lineKey(targetLine) : null;
-
-  payload.forEach((item) => {
-    const route = lineKey(
-      item.pattern?.route?.shortName || item.pattern?.id?.split(":")?.[1],
-    );
-    if (!route) return;
-    if (wantedLine && route !== wantedLine) return;
-
-    // Fallback direction : headsign du pattern ou lastStopName
-    const patternDirection =
-      item.pattern?.headsign || item.pattern?.lastStopName || "—";
-
-    const times = Array.isArray(item.times) ? item.times : [];
-    times.forEach((st) => {
-      // Course qui termine à cet arrêt : ce n'est pas un départ.
-      if (
-        String(st.pickupType ?? "") === "1" ||
-        sameStopName(item.pattern?.lastStopName, st.stopName)
-      ) {
-        return;
-      }
-      const serviceDay = st.serviceDay ?? 0;
-      // Heure de départ (et non d'arrivée) : c'est elle qui compte pour
-      // l'usager qui attend à l'arrêt.
-      const departure =
-        st.realtimeDeparture ??
-        st.scheduledDeparture ??
-        st.realtimeArrival ??
-        st.scheduledArrival ??
-        0;
-      const ts = serviceDay + departure;
-      const minutes = Math.round((ts - now) / 60);
-      if (!allTimes && (minutes < minMinutes || minutes > maxMinutes)) return;
-
-      // La direction réelle est sur chaque stoptime
-      const direction =
-        st.headsign || st.tripHeadsign || patternDirection || "—";
-
-      flat.push(
-        wantedLine
-          ? {
-              route,
-              direction,
-              min: minutes,
-              ts: ts * 1000,
-              tripId: st.tripId || st.trip?.id || st.trip?.gtfsId,
-              stopId: st.stopId || st.stop?.id || item.stopId,
-              pattern: item.pattern,
-            }
-          : {
-              route,
-              direction,
-              min: minutes,
-              ts: ts * 1000,
-              tripId: st.tripId || st.trip?.id || st.trip?.gtfsId,
-              stopId: st.stopId || st.stop?.id || item.stopId,
-              pattern: item.pattern,
-            },
-      );
-    });
-  });
-
-  return flat.sort((a, b) => a.ts - b.ts);
-}
-
-const stopNameKey = (name) =>
-  String(name || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-
-const sameStopName = (first, second) => {
-  const a = stopNameKey(first);
-  const b = stopNameKey(second);
-  return Boolean(a && b && (a === b || a.endsWith(b) || b.endsWith(a)));
-};
 
 const stopIdOf = (stop) => stop?.stopId || stop?.stop?.id || stop?.id;
 
@@ -675,27 +586,9 @@ function dateInputToParam(value) {
   return value.replace(/-/g, "");
 }
 
-// Cache mémoire (hors composant) des horaires théoriques déjà chargés,
-// pour éviter de re-fetch le même jour en naviguant d'une heure à l'autre,
-// et pour partager la requête entre la vue "tous les passages" et la vue
-// "détail d'une ligne" qui utilisent le même cluster.
-const theoreticalCache = new Map();
-
 // Avant cette heure, les courses encore en circulation appartiennent à la
 // journée de service de la veille (même seuil que GreLines).
 const SERVICE_DAY_START_HOUR = 4;
-
-async function fetchTheoreticalStoptimes(clusterId, dateStr) {
-  const cacheKey = `${clusterId}::${dateStr}`;
-  if (theoreticalCache.has(cacheKey)) return theoreticalCache.get(cacheKey);
-  const res = await fetch(
-    `https://data.mobilites-m.fr/api/routers/default/index/clusters/${clusterId}/stoptimes/${dateStr}`,
-  );
-  if (!res.ok) throw new Error("Échec du chargement des horaires théoriques");
-  const data = await res.json();
-  theoreticalCache.set(cacheKey, data);
-  return data;
-}
 
 // Horaires d'une date ; pour aujourd'hui avant 4 h, on y ajoute la fin de
 // service de la veille (courses d'après minuit).
@@ -1064,7 +957,7 @@ function PassageSection({
   return (
     <div>
       {(title || isTheoreticalView) && (
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {title ? (
             <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
               {title}
@@ -1175,9 +1068,17 @@ export function StopDetailsSheet({
   const [rawPayload, setRawPayload] = useState(null);
   const [loading, setLoading] = useState(false);
   const autoSelectedStopId = useRef(null);
+  const offline = useIsOffline();
+  const reconnects = useReconnectCount();
 
   useEffect(() => {
     if (!isOpen || !stop?.stopTimesClusterId) return undefined;
+    if (isOffline()) {
+      // Pas de temps réel : les horaires théoriques enregistrés prennent le
+      // relais (voir PassageSection).
+      setRawPayload([]);
+      return undefined;
+    }
     let cancelled = false;
     setLoading(true);
     setRawPayload(null);
@@ -1199,7 +1100,7 @@ export function StopDetailsSheet({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, stop?.stopTimesClusterId]);
+  }, [isOpen, stop?.stopTimesClusterId, reconnects]);
 
   const apiLines = useMemo(
     () => (rawPayload ? linesFromStopTimes(rawPayload) : []),
@@ -1401,7 +1302,9 @@ export function StopDetailsSheet({
                     </p>
                     {(getLineDisruptions?.(activeLine) || []).length === 0 ? (
                       <p className="text-sm text-slate-500">
-                        Aucune perturbation en cours.
+                        {offline
+                          ? "Indisponible hors ligne."
+                          : "Aucune perturbation en cours."}
                       </p>
                     ) : (
                       getLineDisruptions(activeLine).map((evt, index) => (

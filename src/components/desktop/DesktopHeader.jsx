@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import LineIcon from "../lines-icons.jsx";
 import { useDisruptionsFeed } from "../../hooks/useDisruptionsFeed.js";
+import { useIsOffline } from "../../hooks/useIsOffline.js";
 import { PANELS, openDesktopPanel } from "./desktopPanels.js";
 
 const PAGES = {
@@ -38,13 +39,18 @@ function useNow(intervalMs = 15_000) {
 
 function NetworkTicker() {
   const { lines, loaded } = useDisruptionsFeed();
+  const offline = useIsOffline();
   const disrupted = lines.filter((line) => line.network !== "AUTRES");
   const count = disrupted.length;
 
   return (
     <div className="gd-ticker" role="status">
       <span className="gd-live" data-tone={count ? "alert" : "ok"} />
-      {!loaded ? (
+      {offline ? (
+        <span>
+          <strong>Hors ligne</strong> · horaires théoriques uniquement
+        </span>
+      ) : !loaded ? (
         <span>Connexion au réseau M réso…</span>
       ) : count === 0 ? (
         <span>

@@ -32,6 +32,8 @@ import {
   normalizeSearchText as normalizeStopName,
 } from "./utils/addressSuggestions.js";
 import { getSearchErrorMessage } from "./utils/searchError.js";
+import { isOffline } from "./utils/offline.js";
+import { OFFLINE_SEARCH_MESSAGE } from "./components/OfflinePanel.jsx";
 import { resolveLineGeometry, toLinePaths } from "./utils/lineShapes.js";
 
 const CACHE_KEY = "tag-express-fast-research-cache";
@@ -124,7 +126,8 @@ export default function FastResearch() {
                 fetch(url.replace("{z}/{x}/{y}", "13/4236/2938")),
               );
           });
-      });
+      })
+      .catch(() => {});
   }, [stopsLoaded]);
 
   // ── resolveDisplayName ────────────────────────────────────────────────────
@@ -316,6 +319,10 @@ export default function FastResearch() {
     const lineValue = overrideLine ?? lineRef.current;
 
     if (!depValue || !arrValue) return;
+    if (isOffline()) {
+      setError(OFFLINE_SEARCH_MESSAGE);
+      return;
+    }
 
     setError("");
     setLoading(true);
@@ -459,7 +466,7 @@ export default function FastResearch() {
   useEffect(() => {
     if (!stopsLoaded) return;
     const interval = setInterval(() => {
-      if (depRef.current && arrRef.current) {
+      if (depRef.current && arrRef.current && !isOffline()) {
         search(0, depRef.current, arrRef.current, lineRef.current);
       }
     }, 120000);

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { MdOutlineFileDownload } from "react-icons/md";
 import { useTheme } from "./hooks/useTheme.js";
 import { useIsDesktop } from "./hooks/useIsDesktop.js";
 import DesktopHeader from "./components/desktop/DesktopHeader.jsx";
 import { InfotraficSheet } from "./components/InfotraficSheet.jsx";
+import { InstallGreGoSheet } from "./components/InstallGreGoSheet.jsx";
+import { getInstallPlatform } from "./utils/installPlatform.js";
 import {
   InfotraficIcon,
   SearchIcon,
@@ -33,6 +36,8 @@ function MobileNavbar({
   const navigate = useNavigate();
   const [localMenuOpen, setLocalMenuOpen] = useState(false);
   const [infotraficOpen, setInfotraficOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [installPlatform] = useState(getInstallPlatform);
   const preserveCompactOnArrival =
     location.state?.preserveBottomBarCompact === true;
   const [isCompact, setIsCompact] = useState(
@@ -222,6 +227,16 @@ function MobileNavbar({
             className="h-8"
           />
           <div className="absolute right-0 flex items-center gap-3">
+            {installPlatform && (
+              <button
+                type="button"
+                onClick={() => setInstallOpen(true)}
+                className="flex items-center justify-center w-6 h-6 text-black"
+                aria-label="Installer l'application"
+              >
+                <MdOutlineFileDownload className="w-6 h-6" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setInfotraficOpen(true)}
@@ -383,6 +398,13 @@ function MobileNavbar({
         isOpen={infotraficOpen}
         onClose={() => setInfotraficOpen(false)}
       />
+      {installPlatform && (
+        <InstallGreGoSheet
+          isOpen={installOpen}
+          onClose={() => setInstallOpen(false)}
+          platform={installPlatform}
+        />
+      )}
     </>
   );
 }

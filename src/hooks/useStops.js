@@ -4,6 +4,7 @@ import { normalizeRouteRef } from "../utils/routeLineResolver.js";
 import { getRoutes } from "../utils/routesCache.js";
 import { idbGet, idbSet } from "../utils/persistentCache.js";
 import { getCacheTtl } from "../utils/lightMode.js";
+import { isOffline } from "../utils/offline.js";
 
 const roundCoord = (n) => Math.round(n * 1e5) / 1e5;
 
@@ -56,7 +57,14 @@ let cachedStopsList = null;
 let cachedRouteLongNames = null;
 let cachedStopsPromise = null;
 
-async function fetchStops() {
+function keepSnapshot({ stopsMap, stopsList, routeLongNames }) {
+  cachedStopsMap = stopsMap;
+  cachedStopsList = stopsList;
+  cachedRouteLongNames = routeLongNames;
+  return { stopsMap, stopsList, routeLongNames };
+}
+
+export async function loadStops() {
   if (cachedStopsPromise) return cachedStopsPromise;
 
   cachedStopsPromise = (async () => {
@@ -65,21 +73,11 @@ async function fetchStops() {
     const routeLongNames = {};
 
     // Cache disque : s'il répond, on évite l'intégralité des requêtes réseau.
-    try {
-      const cached = await idbGet(STOPS_CACHE_KEY);
-      if (cached?.value?.stopsList?.length) {
-        cachedStopsMap = cached.value.stopsMap;
-        cachedStopsList = cached.value.stopsList;
-        cachedRouteLongNames = cached.value.routeLongNames;
-        return {
-          stopsMap: cachedStopsMap,
-          stopsList: cachedStopsList,
-          routeLongNames: cachedRouteLongNames,
-        };
-      }
-    } catch {
-      // Cache indisponible : on retombe simplement sur le chemin réseau.
-    }
+    // Périmé, il reste le repli si le réseau ne répond pas.
+    const cached = await idbGet(STOPS_CACHE_KEY, { allowStale: true });
+    const stored = cached?.value?.stopsList?.length ? cached.value : null;
+    if (stored && (!cached.stale || isOffline())) return keepSnapshot(stored);
+    let networkFailed = false;
 
     try {
       const routes = await getRoutes();
@@ -115,7 +113,11 @@ async function fetchStops() {
           try {
             const r = await fetch(
               `https://data.mobilites-m.fr/api/routers/default/index/routes/${routeId}/stops`,
-            );
+            ).catch(() => null);
+            if (!r) {
+              networkFailed = true;
+              return;
+            }
             const clusters = await r.json();
             clusters.forEach((stop) => {
               const nameKey = stop.name.toLowerCase();
@@ -170,6 +172,8 @@ async function fetchStops() {
         },
       );
 
+      if (networkFailed && stored) return keepSnapshot(stored);
+
       const finalMap = {};
       for (const [nameKey, positions] of Object.entries(newMap)) {
         finalMap[nameKey] = Array.from(positions.values()).map(
@@ -205,7 +209,7 @@ async function fetchStops() {
       // Écriture non attendue : elle ne doit pas retarder le premier rendu.
       // Seul un référentiel complet est mémorisé, pour ne jamais figer sur le
       // disque un résultat partiel dû à des requêtes échouées.
-      if (cachedStopsList.length) {
+      if (cachedStopsList.length && !networkFailed) {
         void idbSet(
           STOPS_CACHE_KEY,
           {
@@ -217,6 +221,7 @@ async function fetchStops() {
         );
       }
     } catch {
+      if (stored) return keepSnapshot(stored);
       cachedStopsMap = {};
       cachedStopsList = [];
       cachedRouteLongNames = {};
@@ -233,7 +238,7 @@ async function fetchStops() {
 }
 
 export function preloadStops() {
-  fetchStops();
+  loadStops();
 }
 
 export function useStops() {
@@ -255,7 +260,7 @@ export function useStops() {
     }
 
     let active = true;
-    fetchStops().then(({ stopsMap, stopsList, routeLongNames }) => {
+    loadStops().then(({ stopsMap, stopsList, routeLongNames }) => {
       if (!active) return;
       setStopsMap(stopsMap);
       setStopsList(stopsList);
